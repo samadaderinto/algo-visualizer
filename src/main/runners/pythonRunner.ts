@@ -38,6 +38,7 @@ const PYTHON_HARNESS = `
 import io
 import json
 import sys
+import typing
 import contextlib
 import inspect
 
@@ -118,6 +119,64 @@ def _safe_json(val, depth=0):
         return out
     return repr(val)
 
+# LeetCode-style stubs annotate with typing names (e.g. nums: List[int]). Those
+# annotations are evaluated when the class or function is defined, so the names
+# have to exist in the namespace before the user's code runs.
+TYPING_NAMES = (
+    "Any", "Callable", "Counter", "DefaultDict", "Deque", "Dict", "FrozenSet",
+    "Iterable", "Iterator", "List", "Mapping", "Optional", "Sequence", "Set",
+    "Tuple", "Type", "Union",
+)
+
+def _typing_namespace():
+    seeded = {}
+    for name in TYPING_NAMES:
+        value = getattr(typing, name, None)
+        if value is not None:
+            seeded[name] = value
+    return seeded
+
+def _entry_param_names(fn):
+    try:
+        return list(inspect.signature(fn).parameters.keys())
+    except (TypeError, ValueError):
+        return []
+
+def _entry_source_line(fn):
+    underlying = getattr(fn, "__func__", fn)
+    code = getattr(underlying, "__code__", None)
+    return code.co_firstlineno if code is not None else 0
+
+def _pick_entry(candidates, input_spec):
+    """Pick the method or function that best matches the supplied test case.
+
+    inspect.getmembers() sorts names alphabetically, so a class with a helper()
+    next to twoSum() used to run helper() and silently show the wrong result.
+    Prefer the candidate whose parameters fit the test case, then fall back to
+    the order the candidates are defined in the user's code.
+    """
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0][0]
+
+    ordered = sorted(candidates, key=lambda pair: _entry_source_line(pair[1]))
+    signatures = {name: _entry_param_names(fn) for name, fn in ordered}
+    args = input_spec.get("args") or []
+
+    if input_spec.get("kind") == "named":
+        provided = set(args.keys())
+        if provided:
+            for name, _fn in ordered:
+                if provided.issubset(signatures[name]):
+                    return name
+        return ordered[0][0]
+
+    for name, _fn in ordered:
+        if len(signatures[name]) == len(args):
+            return name
+    return ordered[0][0]
+
 def main():
     with open(sys.argv[1], "r", encoding="utf-8") as f:
         user_code = f.read()
@@ -126,6 +185,7 @@ def main():
     structure_hint = sys.argv[3] if len(sys.argv) > 3 else "auto"
 
     ns = {"TreeNode": _DefaultTreeNode, "ListNode": _DefaultListNode}
+    ns.update(_typing_namespace())
     try:
         compiled = compile(user_code, "<solution>", "exec")
         exec(compiled, ns)
@@ -150,21 +210,24 @@ def main():
     if "Solution" in ns and inspect.isclass(ns["Solution"]):
         sol = ns["Solution"]()
         methods = [
-            name for name, member in inspect.getmembers(sol, predicate=inspect.ismethod)
+            (name, getattr(sol, name))
+            for name, member in inspect.getmembers(sol, predicate=inspect.ismethod)
             if not name.startswith("_")
         ]
-        if methods:
-            entry_name = f"Solution.{methods[0]}"
-            target_fn = getattr(sol, methods[0])
+        chosen = _pick_entry(methods, input_spec)
+        if chosen is not None:
+            entry_name = f"Solution.{chosen}"
+            target_fn = getattr(sol, chosen)
 
     if target_fn is None:
         funcs = [
-            name for name, member in ns.items()
+            (name, member) for name, member in ns.items()
             if inspect.isfunction(member) and not name.startswith("_")
         ]
-        if funcs:
-            entry_name = funcs[0]
-            target_fn = ns[funcs[0]]
+        chosen = _pick_entry(funcs, input_spec)
+        if chosen is not None:
+            entry_name = chosen
+            target_fn = ns[chosen]
 
     if target_fn is None:
         print(json.dumps({
