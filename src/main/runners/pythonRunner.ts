@@ -6,6 +6,7 @@ import {
   inferVisualStructures,
   type ParsedTestInputs,
 } from '@shared/structureInference';
+import { formatTraceValue } from '@shared/valueFormatter';
 import type {
   DryRunRequest,
   ExecutionTrace,
@@ -420,7 +421,7 @@ export function createPythonAdapter(): LanguageAdapter {
           const changedLocals: string[] = [];
 
           for (const [k, v] of Object.entries(raw.locals)) {
-            const serialized: string = JSON.stringify(v);
+            const serialized: string = formatTraceValue(v);
             formattedLocals[k] = serialized;
             if (prevLocals[k] !== serialized) {
               changedLocals.push(k);
@@ -440,7 +441,7 @@ export function createPythonAdapter(): LanguageAdapter {
           if (raw.event === 'call') {
             note = `Entering ${raw.func}(...) with initial inputs`;
           } else if (raw.event === 'return') {
-            note = `Returning from ${raw.func}: ${JSON.stringify(payload.returnValue ?? null)}`;
+            note = `Returning from ${raw.func}: ${formatTraceValue(payload.returnValue ?? null)}`;
           } else if (sourceLine.length > 0) {
             note = `Line ${raw.line}: \`${sourceLine}\`${changeSummary}`;
           } else {
@@ -467,7 +468,7 @@ export function createPythonAdapter(): LanguageAdapter {
           language: 'python',
           entryPoint: payload.entryPoint ?? 'solution',
           steps,
-          returnValue: JSON.stringify(payload.returnValue ?? null),
+          returnValue: formatTraceValue(payload.returnValue ?? null),
           stdout: payload.stdout ?? '',
           durationMs: proc.value.durationMs,
           truncated: payload.truncated ?? false,

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { computeTreeLayout } from '@shared/treeLayout';
 import type { ArrayConnection, VisualEdge, VisualNode, VisualStructure } from '@shared/types';
 import { ThreeGraphView } from './ThreeGraphView';
 
@@ -10,25 +11,42 @@ interface StructureRendererProps {
 function SvgGraph({
   nodes,
   edges,
+  isTree = false,
 }: {
   readonly nodes: readonly VisualNode[];
   readonly edges: readonly VisualEdge[];
+  readonly isTree?: boolean;
 }): React.JSX.Element {
   const width = 480;
   const height = 240;
-  const cx = width / 2;
-  const cy = height / 2;
-  const radius = Math.min(width, height) * 0.34;
-  const count = Math.max(1, nodes.length);
-
   const coords = new Map<string, { readonly x: number; readonly y: number }>();
-  nodes.forEach((n, idx) => {
-    const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
-    coords.set(n.id, {
-      x: cx + Math.cos(angle) * radius,
-      y: cy + Math.sin(angle) * radius,
+
+  if (isTree) {
+    const padX = 48;
+    const padY = 34;
+    const norm = computeTreeLayout(nodes, edges);
+    for (const node of nodes) {
+      const p = norm.get(node.id);
+      if (p !== undefined) {
+        coords.set(node.id, {
+          x: padX + p.x * (width - padX * 2),
+          y: padY + p.y * (height - padY * 2),
+        });
+      }
+    }
+  } else {
+    const cx = width / 2;
+    const cy = height / 2;
+    const radius = Math.min(width, height) * 0.34;
+    const count = Math.max(1, nodes.length);
+    nodes.forEach((n, idx) => {
+      const angle = (idx / count) * Math.PI * 2 - Math.PI / 2;
+      coords.set(n.id, {
+        x: cx + Math.cos(angle) * radius,
+        y: cy + Math.sin(angle) * radius,
+      });
     });
-  });
+  }
 
   return (
     <svg
@@ -431,9 +449,17 @@ export function StructureRenderer({ structure, previous }: StructureRendererProp
             </div>
           </div>
           {use3d ? (
-            <ThreeGraphView nodes={structure.nodes} edges={structure.edges} />
+            <ThreeGraphView
+              nodes={structure.nodes}
+              edges={structure.edges}
+              isTree={structure.kind === 'tree'}
+            />
           ) : (
-            <SvgGraph nodes={structure.nodes} edges={structure.edges} />
+            <SvgGraph
+              nodes={structure.nodes}
+              edges={structure.edges}
+              isTree={structure.kind === 'tree'}
+            />
           )}
         </div>
       );

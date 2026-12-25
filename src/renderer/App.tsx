@@ -1476,8 +1476,24 @@ export function App(): React.JSX.Element {
                       {struct.kind === 'array' && Object.keys(struct.pointers).some((name: string): boolean => currentStep.note.toLowerCase().split(/[^a-z0-9_]+/).includes(name.toLowerCase())) && (
                         <div className="step-note">{currentStep.note}</div>
                       )}
-                      {structureChanges(playbackState.kind === 'empty' ? undefined : activeTrace?.steps[playbackState.stepIndex - 1], struct).map((change: string): React.JSX.Element =>
-                        <div className="local-item changed" key={change}>{change}</div>)}
+                      {(() => {
+                        const changes = structureChanges(
+                          playbackState.kind === 'empty'
+                            ? undefined
+                            : activeTrace?.steps[playbackState.stepIndex - 1],
+                          struct,
+                        );
+                        if (changes.length === 0) return null;
+                        return (
+                          <div className="row" style={{ flexWrap: 'wrap', marginTop: 6 }}>
+                            {changes.map((change: string): React.JSX.Element => (
+                              <span className="pill" key={change}>
+                                {change}
+                              </span>
+                            ))}
+                          </div>
+                        );
+                      })()}
                     </div>
                   ))}
 

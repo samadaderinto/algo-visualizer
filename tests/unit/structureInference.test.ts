@@ -10,6 +10,8 @@ import {
   PRESET_LANGUAGE_OPTIONS,
   getPresetCodeForLanguage,
 } from '@shared/presetLanguages';
+import { computeTreeLayout } from '@shared/treeLayout';
+import { formatTraceValue } from '@shared/valueFormatter';
 
 describe('parseTestCaseInput', () => {
   it('rejects duplicate names and retains valid special property names', (): void => {
@@ -137,6 +139,41 @@ describe('Input Generators & Markdown Export', () => {
     });
     expect(md).toContain('## Notes & Intuition');
     expect(md).toContain('Use hash map');
+  });
+});
+
+describe('Tree Layout & Value Formatter', () => {
+  it('lays out trees top-down with root above children', () => {
+    const layout = computeTreeLayout(
+      [
+        { id: '0', label: '4', state: 'active' },
+        { id: '1', label: '2', state: 'default' },
+        { id: '2', label: '7', state: 'default' },
+      ],
+      [
+        { from: '0', to: '1', directed: true, state: 'default' },
+        { from: '0', to: '2', directed: true, state: 'default' },
+      ],
+    );
+    const root = layout.get('0')!;
+    const left = layout.get('1')!;
+    const right = layout.get('2')!;
+    expect(root.y).toBeLessThan(left.y);
+    expect(left.x).toBeLessThan(root.x);
+    expect(root.x).toBeLessThan(right.x);
+  });
+
+  it('formats serialized TreeNode and ListNode cleanly without raw JSON', () => {
+    const treeStr = formatTraceValue({
+      __type: 'TreeNode',
+      val: 4,
+      left: { __type: 'TreeNode', val: 7, left: null, right: null },
+      right: { __type: 'TreeNode', val: 2, left: null, right: null },
+    });
+    expect(treeStr).toBe('TreeNode[4,7,2]');
+
+    const listStr = formatTraceValue({ __type: 'ListNode', nodes: [1, 2, 3] });
+    expect(listStr).toBe('ListNode[1 → 2 → 3]');
   });
 });
 

@@ -1,11 +1,13 @@
 import React, { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { computeTreeLayout } from '@shared/treeLayout';
 import type { VisualEdge, VisualNode } from '@shared/types';
 
 interface ThreeGraphViewProps {
   readonly nodes: readonly VisualNode[];
   readonly edges: readonly VisualEdge[];
+  readonly isTree?: boolean;
 }
 
 function makeLabelSprite(
@@ -67,7 +69,11 @@ function makeLabelSprite(
   return sprite;
 }
 
-export function ThreeGraphView({ nodes, edges }: ThreeGraphViewProps): React.JSX.Element {
+export function ThreeGraphView({
+  nodes,
+  edges,
+  isTree = false,
+}: ThreeGraphViewProps): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -111,15 +117,22 @@ export function ThreeGraphView({ nodes, edges }: ThreeGraphViewProps): React.JSX
     const positions = new Map<string, THREE.Vector3>();
     const count: number = Math.max(1, nodes.length);
     const radius: number = 2.1;
+    const treeNorm = isTree ? computeTreeLayout(nodes, edges) : null;
 
     nodes.forEach((node, idx) => {
-      const angle: number = (idx / count) * Math.PI * 2;
-      const yOffset: number = Math.sin(angle * 2) * 0.45;
-      const pos = new THREE.Vector3(
-        Math.cos(angle) * radius,
-        yOffset,
-        Math.sin(angle) * radius,
-      );
+      let pos: THREE.Vector3;
+      if (treeNorm !== null) {
+        const p = treeNorm.get(node.id) ?? { x: 0.5, y: 0.5 };
+        pos = new THREE.Vector3((p.x - 0.5) * 4.2, (0.5 - p.y) * 2.6, 0);
+      } else {
+        const angle: number = (idx / count) * Math.PI * 2;
+        const yOffset: number = Math.sin(angle * 2) * 0.45;
+        pos = new THREE.Vector3(
+          Math.cos(angle) * radius,
+          yOffset,
+          Math.sin(angle) * radius,
+        );
+      }
       positions.set(node.id, pos);
 
       const geom = new THREE.SphereGeometry(node.state === 'active' ? 0.24 : 0.18, 20, 20);

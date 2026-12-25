@@ -97,3 +97,25 @@ tests/
 ## Bug audits
 
 When asked to audit this app, find and fix reproducible bugs. Add regression tests for the affected workflows and run the verification checks required above. Report what was fixed and any findings that remain unverified.
+
+---
+
+## 7. Pushing to GitHub & Rebuilding Apps
+
+Whenever pushing changes to GitHub, ALWAYS run the full verification and cross-platform build workflow first:
+
+1. **Verify Code & Tests**:
+   ```bash
+   npm run typecheck && npm run test:unit && npm run test:integration && npm run test:e2e
+   ```
+2. **Rebuild Desktop Apps (macOS, Linux, Windows)**:
+   ```bash
+   npm run install:mac
+   npm run pack:linux
+   npm run pack:win
+   ```
+   (And update `release/Algo Visualizer-arm64.zip` from `release/mac-arm64/Algo Visualizer.app` if distributing the zipped `.app`.)
+3. **Commit & Push**:
+   - Stage only tracked/intended project files (never commit `node_modules/`, `dist/`, `dist-electron/`, `release/`, or scratch files).
+   - Commit with a clear summary and push to `origin main` (`git push origin main`).
+   - If `gh` CLI is configured and a release tag exists, upload the rebuilt macOS, Linux, and Windows artifacts to the GitHub Release.

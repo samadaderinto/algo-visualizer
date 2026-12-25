@@ -22,9 +22,19 @@ function fields(structure: VisualStructure): Map<string, string> {
       for (const [key, value] of structure.entries) values.set(key, value);
       break;
     default:
-      for (const node of structure.nodes) values.set(node.id, (node.value ?? node.label) + ' (' + node.state + ')');
+      for (const node of structure.nodes) {
+        const label = String(node.value ?? node.label);
+        values.set(`node ${node.id}`, node.state === 'default' ? label : `${label} [${node.state}]`);
+      }
       if (structure.kind === 'linked_list') values.set('cycle target', String(structure.cycleToIndex));
-      else for (const edge of structure.edges) values.set(edge.from + ' → ' + edge.to, JSON.stringify([edge.weight, edge.state]));
+      else {
+        for (const edge of structure.edges) {
+          const desc = edge.weight !== undefined ? `w=${edge.weight}` : edge.state;
+          if (edge.weight !== undefined || edge.state !== 'default') {
+            values.set(`${edge.from} → ${edge.to}`, desc);
+          }
+        }
+      }
   }
   return values;
 }
