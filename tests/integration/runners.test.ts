@@ -33,6 +33,76 @@ describe('Language Runners Integration', () => {
     }
   });
 
+  it('runs a pasted LeetCode stub that annotates with typing names', async () => {
+    const res = await executeDryRun({
+      language: 'python',
+      code: `class Solution:
+    def twoSum(self, nums: List[int], target: int) -> List[int]:
+        seen = {}
+        for i, x in enumerate(nums):
+            if target - x in seen:
+                return [seen[target - x], i]
+            seen[x] = i
+        return []`,
+      testCaseInput: 'nums = [2, 7, 11, 15], target = 9',
+      constraints: '',
+      structureHint: 'auto',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.entryPoint).toBe('Solution.twoSum');
+      expect(res.value.returnValue).toBe('[0,1]');
+    }
+  });
+
+  it('picks the Solution method that matches the test case, not the alphabetically first one', async () => {
+    const res = await executeDryRun({
+      language: 'python',
+      code: `class Solution:
+    def helper(self, n):
+        return n * 2
+
+    def twoSum(self, nums, target):
+        seen = {}
+        for i, x in enumerate(nums):
+            if target - x in seen:
+                return [seen[target - x], i]
+            seen[x] = i
+        return []`,
+      testCaseInput: 'nums = [2, 7, 11, 15], target = 9',
+      constraints: '',
+      structureHint: 'auto',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.entryPoint).toBe('Solution.twoSum');
+      expect(res.value.returnValue).toBe('[0,1]');
+    }
+  });
+
+  it('matches a Solution method by argument count when the test case is positional', async () => {
+    const res = await executeDryRun({
+      language: 'python',
+      code: `class Solution:
+    def helper(self, value):
+        return value * 10
+
+    def solve(self, a, b):
+        return a + b`,
+      testCaseInput: '3, 4',
+      constraints: '',
+      structureHint: 'auto',
+    });
+
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.value.entryPoint).toBe('Solution.solve');
+      expect(res.value.returnValue).toBe('7');
+    }
+  });
+
   it('runs a non-Two-Sum function with independently generated arguments', async (): Promise<void> => {
     const values: ReturnType<typeof appendGeneratedArgument> = appendGeneratedArgument('', 'sorted_array', 'values');
     if (!values.ok) throw new Error(values.error.message);
