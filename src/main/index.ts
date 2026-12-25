@@ -16,7 +16,7 @@ function createMainWindow(): BrowserWindow {
     minHeight: 680,
     title: 'Algo Visualizer',
     backgroundColor: '#0b0b0c',
-    titleBarStyle: 'hiddenInset',
+    titleBarStyle: process.platform === 'darwin' ? 'hiddenInset' : 'default',
     webPreferences: {
       preload: path.join(__dirname, '../preload/index.cjs'),
       contextIsolation: true,

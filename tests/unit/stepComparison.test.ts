@@ -14,8 +14,11 @@ it.each([
 });
 
 it('maps each timeline operation to a valid trace step', (): void => {
-  for (const id of ['preset-two-sum', 'preset-bfs', 'preset-sliding-window']) {
-    const preset = BUILTIN_PRESETS.find((item): boolean => item.id === id)!;
+  for (const preset of BUILTIN_PRESETS) {
+    for (const step of preset.trace.steps) {
+      const rows = comparePresetStep(preset.id, preset.trace.steps[step.stepIndex - 1], step);
+      expect(rows.length, preset.id).toBeGreaterThan(0);
+    }
     expect(getPresetOperations(preset).map((operation): number => operation.stepIndex))
       .toEqual(preset.trace.steps.map((step): number => step.stepIndex));
   }

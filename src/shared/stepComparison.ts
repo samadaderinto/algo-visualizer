@@ -30,10 +30,17 @@ const fieldsByPreset: Readonly<Record<string, readonly ComparisonField[]>> = {
 
 export function comparePresetStep(
   presetId: string, previous: TraceStep | undefined, current: TraceStep,
-): readonly StepComparisonRow[] | undefined {
-  return fieldsByPreset[presetId]?.flatMap(({ key, label }: ComparisonField): StepComparisonRow[] => {
+): readonly StepComparisonRow[] {
+  const keys: Set<string> = new Set([...Object.keys(previous?.locals ?? {}), ...Object.keys(current.locals)]);
+  const fields: readonly ComparisonField[] = fieldsByPreset[presetId] ??
+    Array.from(keys, (key: string): ComparisonField => ({ key, label: key }));
+  const changes: StepComparisonRow[] = fields.flatMap(({ key, label }: ComparisonField): StepComparisonRow[] => {
     const before: string | undefined = previous?.locals[key];
     const after: string | undefined = current.locals[key];
     return before === after ? [] : [{ label, before, after }];
   });
+  if (!changes.length && previous?.note !== current.note) {
+    return [{ label: 'Operation', before: previous?.note, after: current.note }];
+  }
+  return changes;
 }

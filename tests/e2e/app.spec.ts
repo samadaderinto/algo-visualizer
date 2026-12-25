@@ -72,6 +72,11 @@ test('Electron app renders Home presets, runs Python dry-run, and saves locally'
 
     await page.getByRole('button', { name: /Jump Game \(Greedy\)/ }).click();
     await expect(page.getByRole('heading', { name: 'Jump Game (Greedy)' })).toBeVisible();
+    await timeline.getByRole('button', { name: 'Extend reach to 4' }).click();
+    await expect(comparison.getByRole('row', { name: 'farthest 2 4' })).toBeVisible();
+    await page.getByLabel('Step forward').click();
+    await expect(timeline.getByRole('button', { name: 'Return true' })).toHaveAttribute('aria-current', 'step');
+    await expect(comparison).toContainText('The last index is reachable');
     // Switch to Create / Dry-Run
     await page.getByTestId('create-dry-run-btn').click();
     const code = page.getByLabel('LeetCode Solution Code (Class or Function)');
