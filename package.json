@@ -76,8 +76,10 @@
       ],
       "category": "Development",
       "icon": "build/icon.png",
-      "maintainer": "Samad <samadaderinto@users.noreply.github.com>"
+      "maintainer": "Samad <samadaderinto@users.noreply.github.com>",
+      "syncDesktopName": true
     }
   },
-  "homepage": "https://github.com/samadaderinto/algo-visualizer"
+  "homepage": "https://github.com/samadaderinto/algo-visualizer",
+  "desktopName": "algo-visualizer.desktop"
 }
