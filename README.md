@@ -1,38 +1,82 @@
 # Algo Visualizer
 
-100% local, minimalist macOS, Windows and Linux desktop application for visualizing LeetCode algorithms and dry-running pasted solutions step-by-step.
+Step through an algorithm and see what each line changes. Explore **18 built-in examples** or run your own solution locally. No account or internet connection is required for playback.
 
-## Features
+[Download v0.1.0](https://github.com/samadaderinto/algo-visualizer/releases/tag/v0.1.0) · [Explore the presets](#explore-the-presets) · [Run your own code](#run-your-own-code) · [Build from source](#build-from-source)
 
-- **Home Presets**: All 18 presets include a clickable operation timeline, adjacent step comparisons and individual stepping.
-- **Create / Dry-Run**: Paste a LeetCode `Solution` class or function, provide a test case and constraints, and step through execution locally.
-- **Multi-Language Support**: Python 3 (line-by-line `sys.settrace` + local variables), JavaScript & TypeScript (Node), and local compiled/interpreted adapters for C++, Java, Go, Swift, and Ruby.
-- **2D SVG + Optional 3D Three.js**: Minimalist monochrome arrays, matrices, heaps, and 2D/3D graphs.
-- **Local Storage**: Save and revisit visualizations (e.g., LeetCode 400) on your machine—zero auth, zero telemetry, zero remote calls.
+![Two Sum in dark mode with Store 2 → 0 selected, the Python assignment highlighted and a new entry in the seen map](docs/screenshots/two-sum.png)
 
-## Development
+## Download
 
-```bash
-npm install
-npm run typecheck
-npm run test:unit
-npm run test:integration
+| Platform | Direct download | Installation |
+| --- | --- | --- |
+| macOS · Apple silicon | [Mac ZIP](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/Algo-Visualizer-0.1.0-mac-arm64.zip) | Unzip, then drag **Algo Visualizer** into Applications. |
+| Windows · x64 | [Windows installer](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/Algo-Visualizer-Setup-0.1.0-x64.exe) | Run Setup, then open **Algo Visualizer** from Start. |
+| Debian / Ubuntu · x64 | [Linux package](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/algo-visualizer_0.1.0_amd64.deb) | In your download folder, run `sudo apt install ./algo-visualizer_0.1.0_amd64.deb`. Look under Development in Applications. |
+
+The Mac build is ad hoc signed and hasn't been notarized. Windows and Linux packages are unsigned and were checked at the package level only. Your OS may display a warning. You can compare your download with the [SHA-256 checksums](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/SHA256SUMS.txt).
+
+## Explore the presets
+
+### Two Sum · What does the map remember?
+
+Open **Home Presets → Two Sum (Hash Map)**. The target is 9. Select **Store 2 → 0** on the timeline to see the empty map gain its first entry. Then select **Find match for 7**. The complement is 2, and the map already has its index. The function returns indices 0 and 2.
+
+Use the step arrows to move one trace step at a time, drag the scrubber to revisit a step, or press Play and adjust the speed slider.
+
+### Breadth-first search · Which node comes next?
+
+Select **Breadth-First Search → Discover and enqueue 3, 4**. The queue changes from `[1, 2]` to `[2, 3, 4]`. Node 2 was already waiting, so it comes before the newly discovered nodes. Follow the highlighted node in the graph as you step forward.
+
+![BFS in light mode showing the queue before and after discovery, with node 2 active in the graph](docs/screenshots/bfs.png)
+
+<details>
+<summary>Browse all 18 examples</summary>
+
+| Topic | Examples |
+| --- | --- |
+| Arrays and hashing | Two Sum, Sliding Window, Jump Game |
+| Sorting and search | Bubble Sort, Quick Sort partition, Binary Search |
+| Graphs | BFS, DFS, Dijkstra |
+| Data structures | Stack, Queue, Trie, Binary Search Tree, Linked List reversal, Min-Heap |
+| Strings, dynamic programming and bits | KMP, Longest Increasing Subsequence, Bitmask subsets |
+
+</details>
+
+## Run your own code
+
+**Only run code you trust.** Custom solutions execute on your computer. Install the relevant runtime or compiler and make it available on your PATH. The built-in presets work without additional language tools.
+
+1. Open **Create / Dry-Run**, choose **Python 3** and paste this function.
+
+   ```python
+   def sum_values(values):
+       total = 0
+       for value in values:
+           total += value
+       return total
+   ```
+
+2. Enter `values = [2, 5, 1, 4]` in the first test case and click **Dry Run**.
+3. Click the gutter beside line 4 to set a breakpoint. Play through the loop and watch `total` and `value`. On the final iteration, the next addition takes the total from 8 to 12.
+4. Save the visualization locally to revisit it, or export the trace as Markdown or JSON.
+
+![Python dry run paused at total += value with total equal to 8 and value equal to 4](docs/screenshots/dry-run.png)
+
+## Build from source
+
+With Node.js and npm installed, run the following from the repository root.
+
+```sh
+npm ci
 npm run build
-npm run test:e2e
+npm test
 ```
 
-## Build macOS `.app`
+Use `npm run dev` for development. The build includes TypeScript checks. The tests cover unit, integration and Electron end-to-end workflows.
 
-```bash
-npm run pack:mac
-```
-
-The `.app` bundle is output to `release/mac-arm64/Algo Visualizer.app` (or `release/mac/`), which you can drag into `/Applications` and add to your Dock.
-
-## Windows and Linux
-
-Run `npm run pack:win` on Windows to build the x64 NSIS installer. Run the setup executable to install Algo Visualizer and register its Start menu shortcut.
-
-Run `npm run pack:linux` on Linux to build the x64 Debian package. On Debian or Ubuntu, run `sudo apt install ./release/algo-visualizer_*_amd64.deb` with the generated filename. The package registers Algo Visualizer under Development in the Applications menu.
-
-Both installers are written to `release/`. Built-in presets work offline. Custom dry runs require the corresponding language tools on PATH.
+| Build host | Command | Output in `release/` |
+| --- | --- | --- |
+| macOS | `npm run pack:mac` | Application bundle |
+| Windows | `npm run pack:win` | x64 NSIS installer |
+| Linux | `npm run pack:linux` | x64 Debian package |
