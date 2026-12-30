@@ -23,7 +23,6 @@ interface RawJsPayload {
   readonly ok: boolean;
   readonly entryPoint?: string;
   readonly returnValue?: unknown;
-  readonly inputs?: unknown;
   readonly logs?: readonly string[];
   readonly lineSteps?: readonly RawJsStep[];
   readonly errorType?: string;
@@ -92,11 +91,7 @@ function instrumentJsLines(userCode: string): string {
   return out.join('\n');
 }
 
-function buildJsHarness(
-  ext: '.mjs' | '.mts',
-  instrumentedCode: string,
-  structureHint: DryRunRequest['structureHint'],
-): string {
+function buildJsHarness(ext: '.mjs' | '.mts', instrumentedCode: string): string {
   return `
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -104,7 +99,6 @@ import { pathToFileURL } from 'node:url';
 const userPath = process.argv[2];
 const inputPath = process.argv[3];
 const inputSpec = JSON.parse(fs.readFileSync(inputPath, 'utf-8'));
-const structureHint = ${JSON.stringify(structureHint ?? 'auto')};
 
 const logs = [];
 const lineSteps = [];
@@ -118,151 +112,6 @@ globalThis.__trace = (line, text) => {
     lineSteps.push({ line, text });
   }
 };
-
-function paramNamesOf(fn) {
-  const src = String(fn);
-  const arrowSingle = src.match(/^[a-zA-Z_$][\w$]*\s*=>/);
-  if (arrowSingle) return [src.slice(0, src.indexOf('=')).trim()];
-  const open = src.indexOf('(');
-  if (open === -1) return [];
-  let depth = 0;
-  let close = -1;
-  for (let i = open; i < src.length; i += 1) {
-    if (src[i] === '(') depth += 1;
-    else if (src[i] === ')') {
-      depth -= 1;
-      if (depth === 0) { close = i; break; }
-    }
-  }
-  if (close === -1) return [];
-  const inner = src.slice(open + 1, close);
-  const parts = [];
-  let current = '';
-  let nesting = 0;
-  let quote = null;
-  for (const ch of inner) {
-    if (quote !== null) {
-      if (ch === quote) quote = null;
-      current += ch;
-      continue;
-    }
-    if (ch === '"' || ch === "'" || ch === String.fromCharCode(96)) { quote = ch; current += ch; continue; }
-    if (ch === '(' || ch === '[' || ch === '{') nesting += 1;
-    if (ch === ')' || ch === ']' || ch === '}') nesting -= 1;
-    if (ch === ',' && nesting === 0) { parts.push(current); current = ''; continue; }
-    current += ch;
-  }
-  if (current.trim().length > 0) parts.push(current);
-  return parts.map((part) => part.trim().split(/[:=]/)[0].trim()).filter(Boolean);
-}
-
-function pickEntry(candidates, inputSpec) {
-  if (candidates.length === 0) return null;
-  const provided = inputSpec.kind === 'named' ? Object.keys(inputSpec.args) : [];
-  if (provided.length > 0) {
-    const byParams = candidates.filter((candidate) => {
-      const names = paramNamesOf(candidate.fn);
-      return names.length > 0 && provided.every((name) => names.includes(name));
-    });
-    if (byParams.length > 0) return byParams[0];
-  }
-  const arity = inputSpec.kind === 'named' ? Object.keys(inputSpec.args).length : inputSpec.args.length;
-  const byArity = candidates.filter((candidate) => candidate.fn.length === arity);
-  if (byArity.length > 0) return byArity[0];
-  return candidates[0];
-}
-
-function buildTree(values) {
-  if (!Array.isArray(values) || values.length === 0 || values[0] === null || values[0] === undefined) return null;
-  const root = { val: values[0], left: null, right: null };
-  const queue = [root];
-  let i = 1;
-  while (queue.length > 0 && i < values.length) {
-    const node = queue.shift();
-    const left = values[i];
-    i += 1;
-    if (left !== null && left !== undefined) {
-      node.left = { val: left, left: null, right: null };
-      queue.push(node.left);
-    }
-    const right = values[i];
-    i += 1;
-    if (right !== null && right !== undefined) {
-      node.right = { val: right, left: null, right: null };
-      queue.push(node.right);
-    }
-  }
-  return root;
-}
-
-function buildList(values) {
-  if (!Array.isArray(values) || values.length === 0) return null;
-  const dummy = { val: 0, next: null };
-  let current = dummy;
-  for (const value of values) {
-    current.next = { val: value, next: null };
-    current = current.next;
-  }
-  return dummy.next;
-}
-
-function wrapArgument(name, value) {
-  if (!Array.isArray(value)) return value;
-  if (structureHint === 'tree' || ['root', 'p', 'q', 'subRoot'].includes(name)) return buildTree(value);
-  if (structureHint === 'linked_list' || ['head', 'l1', 'l2', 'list1', 'list2'].includes(name)) return buildList(value);
-  return value;
-}
-
-function safeJson(value, depth) {
-  const level = depth || 0;
-  if (level > 4) return String(value);
-  if (value === null || value === undefined) return null;
-  const type = typeof value;
-  if (type === 'boolean' || type === 'number' || type === 'string') return value;
-  if (Array.isArray(value)) return value.slice(0, 60).map((item) => safeJson(item, level + 1));
-  if (value instanceof Set) return Array.from(value).slice(0, 60).map((item) => safeJson(item, level + 1));
-  if (value instanceof Map) {
-    const mapped = {};
-    let count = 0;
-    for (const [key, item] of value.entries()) {
-      if (count >= 40) break;
-      count += 1;
-      mapped[String(key)] = safeJson(item, level + 1);
-    }
-    return mapped;
-  }
-  if (type === 'object') {
-    if (value.val !== undefined && ('left' in value || 'right' in value)) {
-      return {
-        __type: 'TreeNode',
-        val: safeJson(value.val, level + 1),
-        left: safeJson(value.left === undefined ? null : value.left, level + 1),
-        right: safeJson(value.right === undefined ? null : value.right, level + 1),
-      };
-    }
-    if (value.val !== undefined && 'next' in value) {
-      const nodes = [];
-      const seen = new Set();
-      let current = value;
-      while (current !== null && current !== undefined && nodes.length < 30) {
-        if (seen.has(current)) break;
-        seen.add(current);
-        nodes.push(safeJson(current.val, level + 1));
-        current = current.next;
-      }
-      return { __type: 'ListNode', nodes };
-    }
-    const plain = {};
-    let count = 0;
-    for (const key of Object.keys(value)) {
-      if (count >= 40) break;
-      count += 1;
-      plain[key] = safeJson(value[key], level + 1);
-    }
-    return plain;
-  }
-  return String(value);
-}
 
 async function run() {
   try {
@@ -285,29 +134,30 @@ async function run() {
     fs.writeFileSync(wrappedPath, userCode + exportFooter, 'utf-8');
     const mod = await import(pathToFileURL(wrappedPath).href);
 
-    const candidates = [];
+    let targetFn = null;
+    let entryName = '';
 
     if (typeof mod.Solution === 'function') {
       const sol = new mod.Solution();
       const proto = Object.getPrototypeOf(sol);
-      for (const name of Object.getOwnPropertyNames(proto)) {
-        if (name === 'constructor') continue;
-        if (typeof sol[name] !== 'function') continue;
-        candidates.push({ name: 'Solution.' + name, fn: sol[name], receiver: sol });
+      const methods = Object.getOwnPropertyNames(proto).filter((n) => n !== 'constructor' && typeof sol[n] === 'function');
+      if (methods.length > 0) {
+        entryName = 'Solution.' + methods[0];
+        targetFn = sol[methods[0]].bind(sol);
       }
     }
 
-    if (candidates.length === 0) {
+    if (!targetFn) {
       for (const name of exportNames) {
         if (typeof mod[name] === 'function') {
-          candidates.push({ name, fn: mod[name], receiver: undefined });
+          entryName = name;
+          targetFn = mod[name];
+          break;
         }
       }
     }
 
-    const chosen = pickEntry(candidates, inputSpec);
-
-    if (chosen === null) {
+    if (!targetFn) {
       origLog(JSON.stringify({
         ok: false,
         errorType: 'INVALID_INPUT',
@@ -316,9 +166,15 @@ async function run() {
       return;
     }
 
-    const paramNames = paramNamesOf(chosen.fn);
     let args;
     if (inputSpec.kind === 'named') {
+      const sigMatch = targetFn.toString().match(/^[^(]*\\(([^)]*)\\)/);
+      const paramNames = sigMatch
+        ? sigMatch[1]
+            .split(',')
+            .map((p) => p.trim().split(/[:=]/)[0].trim())
+            .filter(Boolean)
+        : [];
       const hasAllParams =
         paramNames.length > 0 &&
         paramNames.every((name) => Object.prototype.hasOwnProperty.call(inputSpec.args, name));
@@ -329,15 +185,11 @@ async function run() {
       args = inputSpec.args;
     }
 
-    const wrappedArgs = args.map((value, index) =>
-      wrapArgument(paramNames[index] === undefined ? '' : paramNames[index], value),
-    );
-    const result = await chosen.fn.apply(chosen.receiver, wrappedArgs);
+    const result = await targetFn(...args);
     origLog(JSON.stringify({
       ok: true,
-      entryPoint: chosen.name,
-      returnValue: safeJson(result, 0),
-      inputs: safeJson(wrappedArgs, 0),
+      entryPoint: entryName,
+      returnValue: result ?? null,
       logs,
       lineSteps
     }));
@@ -389,7 +241,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
 
         const instrumented = instrumentJsLines(request.code);
         await Promise.all([
-          fs.writeFile(harnessPath, buildJsHarness(ext, instrumented, request.structureHint), 'utf-8'),
+          fs.writeFile(harnessPath, buildJsHarness(ext, instrumented), 'utf-8'),
           fs.writeFile(userPath, request.code, 'utf-8'),
           fs.writeFile(inputPath, JSON.stringify(inputs), 'utf-8'),
         ]);
@@ -445,13 +297,6 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
           formattedInputs[k] = JSON.stringify(v);
         }
 
-        const wrappedRecord: Record<string, unknown> | null = Array.isArray(payload.inputs)
-          ? Object.fromEntries(payload.inputs.map((value: unknown, index: number) => [`arg${index}`, value]))
-          : payload.inputs !== undefined && payload.inputs !== null && typeof payload.inputs === 'object'
-            ? (payload.inputs as Record<string, unknown>)
-            : null;
-        const structureInputs: Record<string, unknown> = wrappedRecord ?? rawInputsObj;
-
         const logs: readonly string[] = payload.logs ?? [];
         const lineSteps: readonly RawJsStep[] = payload.lineSteps ?? [];
         const steps: TraceStep[] = [
@@ -462,7 +307,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
             functionName: payload.entryPoint ?? 'solution',
             callStack: [payload.entryPoint ?? 'solution'],
             locals: formattedInputs,
-            structures: inferVisualStructures(structureInputs, request.structureHint),
+            structures: inferVisualStructures(rawInputsObj, request.structureHint),
             stdout: '',
             note: `Entering ${payload.entryPoint ?? 'solution'} with test case inputs`,
           },
@@ -473,7 +318,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
             functionName: payload.entryPoint ?? 'solution',
             callStack: [payload.entryPoint ?? 'solution'],
             locals: formattedInputs,
-            structures: inferVisualStructures(structureInputs, request.structureHint),
+            structures: inferVisualStructures(rawInputsObj, request.structureHint),
             stdout: '',
             note: `Line ${ls.line}: \`${ls.text}\``,
           })),
@@ -488,7 +333,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
               returnValue: JSON.stringify(payload.returnValue ?? null),
             },
             structures: inferVisualStructures(
-              { ...structureInputs, result: payload.returnValue },
+              { ...rawInputsObj, result: payload.returnValue },
               request.structureHint,
             ),
             stdout: logs.join('\n'),
