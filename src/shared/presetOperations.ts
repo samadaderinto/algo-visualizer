@@ -42,6 +42,9 @@ const labelsByPreset: Readonly<Record<string, readonly string[]>> = {
 };
 
 export function getPresetOperations(preset: AlgorithmPreset): readonly PresetOperation[] {
+  if (preset.category === 'geometry') {
+    return preset.trace.steps.map(({ stepIndex, note }): PresetOperation => ({ stepIndex, label: note }));
+  }
   return labelsByPreset[preset.id]?.slice(0, preset.trace.steps.length).map(
     (label: string, stepIndex: number): PresetOperation => ({ label, stepIndex }),
   ) ?? [];

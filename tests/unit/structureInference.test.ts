@@ -88,7 +88,7 @@ describe('inferVisualStructures', () => {
 
 describe('BUILTIN_PRESETS', () => {
   it('includes sorting, search, graph, string, dp, heap, stack, queue, trie, bst, linked list, bitmask, and hashing presets', () => {
-    expect(BUILTIN_PRESETS.length).toBe(18);
+    expect(BUILTIN_PRESETS.length).toBe(20);
     for (const preset of BUILTIN_PRESETS) {
       expect(preset.trace.steps.length).toBeGreaterThan(0);
     }

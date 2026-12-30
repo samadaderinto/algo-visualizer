@@ -147,6 +147,7 @@ export type StructureTopic =
   | 'union_find'
   | 'matrix'
   | 'dp'
+  | 'geometry'
   | 'greedy'
   | 'backtracking'
   | 'binary_search'
@@ -169,6 +170,7 @@ export const STRUCTURE_TOPICS: readonly {
   { id: 'graph', label: 'Graph / DAG / Shortest Path' },
   { id: 'union_find', label: 'Union-Find (DSU)' },
   { id: 'matrix', label: 'Matrix / 2D Grid' },
+  { id: 'geometry', label: 'Computational Geometry' },
   { id: 'greedy', label: 'Greedy' },
   { id: 'dp', label: 'Dynamic Programming (DP)' },
   { id: 'backtracking', label: 'Backtracking / Recursion' },
@@ -227,6 +229,7 @@ export interface SaveVisualizationInput {
 }
 
 export type PresetCategory =
+  | 'geometry'
   | 'array'
   | 'graph'
   | 'greedy'

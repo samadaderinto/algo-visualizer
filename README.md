@@ -1,8 +1,8 @@
 # Algo Visualizer
 
-Step through an algorithm and see what each line changes. Explore **18 built-in examples** or run your own solution locally. No account or internet connection is required for playback.
+Step through an algorithm and see what each line changes. Explore **20 built-in examples** or run your own solution locally. No account or internet connection is required for playback.
 
-[Download v0.1.0](https://github.com/samadaderinto/algo-visualizer/releases/tag/v0.1.0) · [Explore the presets](#explore-the-presets) · [Run your own code](#run-your-own-code) · [Build from source](#build-from-source)
+[Download v0.2.0](https://github.com/samadaderinto/algo-visualizer/releases/tag/v0.2.0) · [Explore the presets](#explore-the-presets) · [Run your own code](#run-your-own-code) · [Build from source](#build-from-source)
 
 ![Two Sum in dark mode with Store 2 → 0 selected, the Python assignment highlighted and a new entry in the seen map](docs/screenshots/two-sum.png)
 
@@ -10,13 +10,21 @@ Step through an algorithm and see what each line changes. Explore **18 built-in 
 
 | Platform | Direct download | Installation |
 | --- | --- | --- |
-| macOS · Apple silicon | [Mac ZIP](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/Algo-Visualizer-0.1.0-mac-arm64.zip) | Unzip, then drag **Algo Visualizer** into Applications. |
-| Windows · x64 | [Windows installer](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/Algo-Visualizer-Setup-0.1.0-x64.exe) | Run Setup, then open **Algo Visualizer** from Start. |
-| Debian / Ubuntu · x64 | [Linux package](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/algo-visualizer_0.1.0_amd64.deb) | In your download folder, run `sudo apt install ./algo-visualizer_0.1.0_amd64.deb`. Look under Development in Applications. |
+| macOS · Apple silicon | [Mac ZIP](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.2.0/Algo-Visualizer-0.2.0-mac-arm64.zip) | Unzip, then drag **Algo Visualizer** into Applications. |
+| Windows · x64 | [Windows installer](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.2.0/Algo-Visualizer-Setup-0.2.0-x64.exe) | Run Setup, then open **Algo Visualizer** from Start. |
+| Debian / Ubuntu · x64 | [Linux package](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.2.0/algo-visualizer_0.2.0_amd64.deb) | In your download folder, run `sudo apt install ./algo-visualizer_0.2.0_amd64.deb`. Look under Development in Applications. |
 
-The Mac build is ad hoc signed and hasn't been notarized. Windows and Linux packages are unsigned and were checked at the package level only. Your OS may display a warning. You can compare your download with the [SHA-256 checksums](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.1.0/SHA256SUMS.txt).
+The Mac build is ad hoc signed and hasn't been notarized. Windows and Linux packages are unsigned and were checked at the package level only. Your OS may display a warning. You can compare your download with the [SHA-256 checksums](https://github.com/samadaderinto/algo-visualizer/releases/download/v0.2.0/SHA256SUMS.txt).
 
 ## Explore the presets
+
+### Geometry · Which points make the cut?
+
+Open **K Closest Points to Origin** and select **Set cutoff to 2.00** on the timeline. The dashed circle shows the previous cutoff. The filled points are the three that remain. Try **Convex Hull** to see which turns remove a point from the boundary. Both examples use Python.
+
+![K Closest Points with the active code line, distance cutoff and operation timeline](docs/screenshots/geometry.png)
+
+For your own code, choose **Computational Geometry** and pass a list of coordinate pairs such as `points = [[-2, 1], [3, 4], [0, -1]]`. Use the **2D Plot** selectors to change the variable or draw lines, distances, circles or polygons. Drag to pan and scroll to zoom.
 
 ### Two Sum · What does the map remember?
 
@@ -31,12 +39,13 @@ Select **Breadth-First Search → Discover and enqueue 3, 4**. The queue changes
 ![BFS in light mode showing the queue before and after discovery, with node 2 active in the graph](docs/screenshots/bfs.png)
 
 <details>
-<summary>Browse all 18 examples</summary>
+<summary>Browse all 20 examples</summary>
 
 | Topic | Examples |
 | --- | --- |
 | Arrays and hashing | Two Sum, Sliding Window, Jump Game |
 | Sorting and search | Bubble Sort, Quick Sort partition, Binary Search |
+| Computational geometry | K Closest Points to Origin, Convex Hull |
 | Graphs | BFS, DFS, Dijkstra |
 | Data structures | Stack, Queue, Trie, Binary Search Tree, Linked List reversal, Min-Heap |
 | Strings, dynamic programming and bits | KMP, Longest Increasing Subsequence, Bitmask subsets |

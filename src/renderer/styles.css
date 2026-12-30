@@ -594,3 +594,23 @@ textarea {
   color: var(--bg);
   font-weight: 700;
 }
+
+.geo { min-width: 0; }
+.geo-tools, .geo-status { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.geo-tools strong { margin-right: auto; }
+.geo-tools .select { width: auto; max-width: 40%; padding: 5px; }
+.geo-tools .btn { padding: 6px; }
+.geo > svg { width: 100%; display: block; margin: 10px 0; background: var(--bg); border: 1px solid var(--border); border-radius: 8px; touch-action: none; cursor: grab; }
+.geo > svg:active { cursor: grabbing; }
+.geo-status { justify-content: space-between; color: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.geo text { font: 14px var(--font-mono); fill: var(--text); }
+.geo-grid text { fill: var(--text-muted); }
+.geo-area, .geo-cutoff { fill: var(--text); fill-opacity: .07; }
+.geo-active { pointer-events: none; }
+.geo-dot:hover { fill: var(--text); }
+.plot-timeline ol { max-height: 105px; overflow: auto; }
+@media (prefers-reduced-motion: no-preference) {
+  .geo-dot, .geo-active, .geo-cutoff { transition: cx 140ms, cy 140ms, r 180ms, fill 120ms; }
+  .geo-edge, .geo-area { animation: geo-enter 180ms ease-out; }
+  @keyframes geo-enter { from { opacity: .1; } to { opacity: 1; } }
+}

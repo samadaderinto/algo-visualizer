@@ -1,3 +1,4 @@
+import { geometryPreset } from './geometryPresets';
 import { makeSlidingWindowPreset } from './slidingWindowPreset';
 import { EXTRA_PRESETS } from './extraPresets';
 import type {
@@ -291,6 +292,8 @@ function makeHeapPreset(): ExecutionTrace {
 export const BUILTIN_PRESETS: readonly AlgorithmPreset[] = [
   ...EXTRA_PRESETS,
   makeSlidingWindowPreset(),
+  geometryPreset('closest'),
+  geometryPreset('hull'),
   {
     id: 'preset-bfs',
     title: 'Breadth-First Search (BFS)',

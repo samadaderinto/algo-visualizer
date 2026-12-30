@@ -1,3 +1,5 @@
+import { GeometryPlot } from './components/visualizers/GeometryPlot';
+import { defaultSeries, geometryFrame, type GeometryFrame } from '@shared/geometry';
 import { getPresetOperations, type PresetOperation } from '@shared/presetOperations';
 import { comparePresetStep, type StepComparisonRow } from '@shared/stepComparison';
 import { sourceLineForStep } from '@shared/traceSource';
@@ -353,6 +355,7 @@ export function App(): React.JSX.Element {
 
   function handleSelectPreset(preset: AlgorithmPreset): void {
     setBreakpoints(new Set());
+    if (preset.category === 'geometry') setPresetLanguage('python');
     setMode({ kind: 'preset', presetId: preset.id });
   }
 
@@ -677,9 +680,33 @@ export function App(): React.JSX.Element {
     activeTrace !== null && playbackState.kind !== 'empty'
       ? (activeTrace.steps[playbackState.stepIndex] ?? null)
       : null;
+  const geometry: boolean = activePreset ? activePreset.category === 'geometry' : structureHint === 'geometry';
+  const frames: readonly GeometryFrame[] = React.useMemo((): GeometryFrame[] =>
+    activeTrace?.steps.map(geometryFrame) ?? [], [activeTrace]);
+  const names: readonly string[] = React.useMemo((): string[] =>
+    Array.from(new Set(frames.flatMap((frame: GeometryFrame): string[] => [...frame.sets.keys()]))), [frames]);
+  const [plotOverride, setPlotOverride] = useState<{trace: ExecutionTrace; name: string} | null>(null);
+  const plotName: string = plotOverride?.trace === activeTrace ? plotOverride.name : defaultSeries(names,geometry);
+  const plotCustom: boolean = !activePreset && plotName !== '';
+  const operations: readonly PresetOperation[] = React.useMemo((): readonly PresetOperation[] => {
+    if (activePreset) return getPresetOperations(activePreset);
+    if (!plotCustom || !activeTrace) return [];
+    return activeTrace.steps.map((step: TraceStep, stepIndex: number): PresetOperation => ({
+      stepIndex, label: (stepIndex+1) + ' · L' + step.line + ' ' + (step.changedLocals?.join(', ') || step.event),
+    }));
+  },[activeTrace,activePreset,plotCustom]);
+  const timelineRef = useRef<HTMLOListElement>(null);
+  useLayoutEffect((): void => {
+    const list: HTMLOListElement | null = timelineRef.current;
+    const button: HTMLElement | null | undefined = list?.querySelector('[aria-current="step"]');
+    if (!plotName || !list || !button) return;
+    const box: DOMRect = list.getBoundingClientRect();
+    const item: DOMRect = button.getBoundingClientRect();
+    if (item.top < box.top || item.bottom > box.bottom) list.scrollTop += item.top - box.top - box.height / 3;
+  }, [currentStep, plotName]);
   const comparison: readonly StepComparisonRow[] | undefined =
-    mode.kind === 'preset' && activePreset && currentStep && playbackState.kind !== 'empty'
-      ? comparePresetStep(activePreset.id, activeTrace?.steps[playbackState.stepIndex - 1], currentStep)
+    (activePreset || plotCustom) && currentStep && playbackState.kind !== 'empty'
+      ? comparePresetStep(activePreset?.id ?? 'custom-geometry', activeTrace?.steps[playbackState.stepIndex - 1], currentStep)
       : undefined;
 
 
@@ -917,6 +944,7 @@ export function App(): React.JSX.Element {
                         aria-label="Preset language"
                         data-testid="preset-language-select"
                         style={{ width: 150, padding: '3px 8px', fontSize: 11.5 }}
+                        disabled={activePreset.category === 'geometry'}
                         value={presetLanguage}
                         onChange={(e) => setPresetLanguage(e.target.value as LanguageId)}
                       >
@@ -1398,11 +1426,17 @@ export function App(): React.JSX.Element {
                     )}
                   </div>
 
-                  {mode.kind === 'preset' && activePreset !== undefined && playbackState.kind !== 'empty' && comparison !== undefined && (
-                    <nav className="stage-card operation-timeline" aria-label="Operation timeline">
+                  {activeTrace && playbackState.kind !== 'empty' && names.length > 0 && (
+                    <GeometryPlot key={JSON.stringify([plotName,activeTrace.entryPoint])} frames={frames} index={playbackState.stepIndex}
+                      name={plotName} names={names} hull={activePreset?.id === 'preset-hull'}
+                      select={(name: string): void => setPlotOverride({trace: activeTrace,name})}/>
+                  )}
+                  {geometry && !names.length && <div className="stage-card">Use a list of numeric [x, y] pairs to plot coordinates.</div>}
+                  {operations.length > 0 && playbackState.kind !== 'empty' && (
+                    <nav className={'stage-card operation-timeline' + (plotName ? ' plot-timeline' : '')} aria-label="Operation timeline">
                       <h3 className="section-label">Operation timeline</h3>
-                      <ol>
-                        {getPresetOperations(activePreset).map((operation: PresetOperation): React.JSX.Element => (
+                      <ol ref={timelineRef}>
+                        {operations.map((operation: PresetOperation): React.JSX.Element => (
                           <li key={operation.stepIndex}>
                             <button
                               type="button"

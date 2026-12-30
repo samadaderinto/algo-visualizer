@@ -160,3 +160,56 @@ test('Electron app renders Home presets, runs Python dry-run, and saves locally'
     await fs.rm(storageDir, { recursive: true, force: true });
   }
 });
+
+test('geometry presets and custom traces share plot, code and timeline playback', async () => {
+  const dir: string = await fs.mkdtemp(path.join(os.tmpdir(),'algo-plot-'));
+  const app = await electron.launch({
+    args: [path.resolve(process.cwd(),'dist-electron/main/index.cjs')],
+    env: {...process.env,ALGO_VIS_STORAGE_DIR:dir,ALGO_VIS_USER_DATA_DIR:path.join(dir,'userdata')},
+  });
+  try {
+    const page = await app.firstWindow();
+    await page.getByRole('button',{name:/K Closest Points/}).click();
+    const plot: Locator = page.getByRole('region',{name:'2D Plot'});
+    await expect(plot.locator('.geo-dot')).toHaveCount(8);
+    await page.getByRole('button',{name:'Set cutoff to 2.00',exact:true}).last().click();
+    await expect(plot.locator('.geo-cutoff')).toBeVisible();
+    await expect(page.getByTestId('active-code-line')).toHaveText('line 10');
+    await expect(page.getByRole('region',{name:'Before and after'})).toContainText('radius');
+    await plot.getByLabel('Zoom in plot').click();
+    await expect(plot.locator('svg[role="img"]')).toHaveAttribute('data-zoom','1.25');
+    const canvas: Locator = plot.locator('svg[role="img"]');
+    const firstDot: Locator = plot.locator('.geo-dot').first();
+    const beforePan: number = Number(await firstDot.getAttribute('cx'));
+    await canvas.scrollIntoViewIfNeeded();
+    const box = await canvas.boundingBox();
+    if (!box) throw new Error('Plot missing');
+    await page.mouse.move(box.x + 50, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 90, box.y + 55, {steps:4});
+    await page.mouse.up();
+    await expect.poll(async (): Promise<number> => Number(await firstDot.getAttribute('cx'))).toBeGreaterThan(beforePan);
+    await plot.getByLabel('Fit plot').click();
+    await expect(canvas).toHaveAttribute('data-zoom','1');
+    await page.getByRole('button',{name:/Convex Hull/}).click();
+    await page.getByRole('button',{name:'Close polygon'}).click();
+    await expect(plot.locator('polygon')).toBeVisible();
+    await page.getByLabel('Step backward').click();
+    await expect(plot.locator('polygon')).toHaveCount(0);
+    await page.getByTestId('create-dry-run-btn').click();
+    await page.getByLabel('Topic / Structure').selectOption('geometry');
+    await page.getByLabel('LeetCode Solution Code (Class or Function)').fill('def walk(coords, other):\n    for p in coords:\n        x, y = p\n    return x + y');
+    await page.getByRole('textbox',{name:'Test case 1'}).fill('coords = [[0,0],[2,-1]], other = [[2,2],[1,0],[0,1]]');
+    await page.getByTestId('run-dry-run-btn').click();
+    await expect(plot.locator('.geo-dot')).toHaveCount(2);
+    await plot.getByLabel('Coordinate variable').selectOption('other');
+    await plot.getByLabel('Connect points').selectOption('polygon');
+    await expect(plot.locator('polygon')).toBeVisible();
+    await expect(plot.locator('.geo-dot')).toHaveCount(3);
+    await page.getByRole('navigation',{name:'Operation timeline'}).getByRole('button').last().click();
+    await expect(page.getByLabel('Step forward')).toBeDisabled();
+  } finally {
+    await app.close();
+    await fs.rm(dir,{recursive:true,force:true});
+  }
+});

@@ -6,6 +6,7 @@ export type InputGeneratorId =
   | 'sorted_array'
   | 'binary_tree'
   | 'graph_dag'
+  | 'points'
   | 'matrix_grid'
   | 'integer'
   | 'text'
@@ -21,6 +22,7 @@ export const INPUT_GENERATORS: readonly InputGeneratorSpec[] = [
   { id: 'sorted_array', label: 'Sorted Array' },
   { id: 'binary_tree', label: 'Binary Tree' },
   { id: 'graph_dag', label: 'Graph (Adjacency)' },
+  { id: 'points', label: '2D Points (x, y)' },
   { id: 'matrix_grid', label: '2D Matrix Grid' },
   { id: 'integer', label: 'Integer' },
   { id: 'text', label: 'String' },
@@ -56,6 +58,8 @@ export function generateTestCaseInput(id: InputGeneratorId): string {
     case 'graph_dag': {
       return JSON.stringify([[1, 2], [3, 4], [4], [5], [5], []]);
     }
+    case 'points':
+      return JSON.stringify(Array.from({ length: 8 }, (): number[] => [randInt(-9,9),randInt(-9,9)]));
     case 'matrix_grid': {
       const rows: number[][] = Array.from({ length: 3 }, (): number[] =>
         Array.from({ length: 4 }, (): number => randInt(0, 1)),
