@@ -5,10 +5,18 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   verify:
     name: Typecheck and tests
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -16,6 +24,12 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      # The integration suite runs the Python adapter unconditionally, so pin the interpreter
+      # the tests assume instead of relying on whatever the runner image ships.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
 
       - run: npm ci
       - run: npm run typecheck
