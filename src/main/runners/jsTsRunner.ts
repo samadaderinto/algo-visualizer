@@ -23,6 +23,10 @@ interface RawJsPayload {
   readonly ok: boolean;
   readonly entryPoint?: string;
   readonly returnValue?: unknown;
+  readonly inputsBefore?: unknown;
+  readonly inputsAfter?: unknown;
+  readonly truncated?: boolean;
+  readonly ambiguousEntry?: boolean;
   readonly logs?: readonly string[];
   readonly lineSteps?: readonly RawJsStep[];
   readonly errorType?: string;
@@ -91,7 +95,11 @@ function instrumentJsLines(userCode: string): string {
   return out.join('\n');
 }
 
-function buildJsHarness(ext: '.mjs' | '.mts', instrumentedCode: string): string {
+function buildJsHarness(
+  ext: '.mjs' | '.mts',
+  instrumentedCode: string,
+  structureHint: DryRunRequest['structureHint'],
+): string {
   return `
 import fs from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -99,6 +107,7 @@ import { pathToFileURL } from 'node:url';
 const userPath = process.argv[2];
 const inputPath = process.argv[3];
 const inputSpec = JSON.parse(fs.readFileSync(inputPath, 'utf-8'));
+const structureHint = ${JSON.stringify(structureHint ?? 'auto')};
 
 const logs = [];
 const lineSteps = [];
@@ -107,11 +116,206 @@ console.log = (...args) => {
   logs.push(args.map((a) => typeof a === 'string' ? a : JSON.stringify(a)).join(' '));
 };
 
+let traceTruncated = false;
 globalThis.__trace = (line, text) => {
   if (lineSteps.length < 300) {
     lineSteps.push({ line, text });
+  } else {
+    traceTruncated = true;
   }
 };
+
+function paramNamesOf(fn) {
+  const src = String(fn);
+  const arrowSingle = src.match(/^[a-zA-Z_$][\\w$]*\\s*=>/);
+  if (arrowSingle) return [src.slice(0, src.indexOf('=')).trim()];
+  const open = src.indexOf('(');
+  if (open === -1) return [];
+  let depth = 0;
+  let close = -1;
+  for (let i = open; i < src.length; i += 1) {
+    if (src[i] === '(') depth += 1;
+    else if (src[i] === ')') {
+      depth -= 1;
+      if (depth === 0) { close = i; break; }
+    }
+  }
+  if (close === -1) return [];
+  const inner = src.slice(open + 1, close);
+  const parts = [];
+  let current = '';
+  let nesting = 0;
+  let quote = null;
+  for (const ch of inner) {
+    if (quote !== null) {
+      if (ch === quote) quote = null;
+      current += ch;
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === String.fromCharCode(96)) { quote = ch; current += ch; continue; }
+    if (ch === '(' || ch === '[' || ch === '{') nesting += 1;
+    if (ch === ')' || ch === ']' || ch === '}') nesting -= 1;
+    if (ch === ',' && nesting === 0) { parts.push(current); current = ''; continue; }
+    current += ch;
+  }
+  if (current.trim().length > 0) parts.push(current);
+  return parts
+    .map((part) => part.trim().replace(/^[.][.][.]/, '').trim())
+    .map((part) => part.split(/[:=]/)[0].trim())
+    .map((part) => part.replace(/\\?$/, '').trim())
+    .filter(Boolean);
+}
+
+function pickEntry(candidates, inputSpec) {
+  if (candidates.length === 0) return null;
+  const named = inputSpec.kind === 'named';
+  const provided = named ? Object.keys(inputSpec.args) : [];
+  const arity = named ? provided.length : inputSpec.args.length;
+  // Count parameters from the parsed signature, not fn.length: fn.length stops at the
+  // first default value, so (a, b = 1) would look like a one-parameter function.
+  const decorated = candidates.map((candidate) => ({ candidate, names: paramNamesOf(candidate.fn) }));
+  const decide = (matches) =>
+    matches.length === 0
+      ? null
+      : { ...matches[0].candidate, ambiguous: matches.length > 1 };
+
+  // 1. An exact match: the same parameters, in the same number.
+  const exact = decorated.filter((entry) =>
+    named
+      ? entry.names.length === provided.length && provided.every((name) => entry.names.includes(name))
+      : entry.names.length === arity,
+  );
+  const byExact = decide(exact);
+  if (byExact !== null) return byExact;
+
+  // 2. A superset that can lean on default values, e.g. (a, b = 1) for a = 5.
+  if (named) {
+    const superset = decorated.filter(
+      (entry) => entry.names.length > provided.length && provided.every((name) => entry.names.includes(name)),
+    );
+    const bySuperset = decide(superset);
+    if (bySuperset !== null) return bySuperset;
+  }
+
+  // 3. Same number of parameters, by name count.
+  const byArity = decide(decorated.filter((entry) => entry.names.length === arity));
+  if (byArity !== null) return byArity;
+
+  // 4. Nothing matched: definition order, and say the pick was a guess.
+  return { ...decorated[0].candidate, ambiguous: candidates.length > 1 };
+}
+
+function buildTree(values) {
+  if (!Array.isArray(values) || values.length === 0 || values[0] === null || values[0] === undefined) return null;
+  const root = { val: values[0], left: null, right: null };
+  const queue = [root];
+  let i = 1;
+  while (queue.length > 0 && i < values.length) {
+    const node = queue.shift();
+    const left = values[i];
+    i += 1;
+    if (left !== null && left !== undefined) {
+      node.left = { val: left, left: null, right: null };
+      queue.push(node.left);
+    }
+    const right = values[i];
+    i += 1;
+    if (right !== null && right !== undefined) {
+      node.right = { val: right, left: null, right: null };
+      queue.push(node.right);
+    }
+  }
+  return root;
+}
+
+function buildList(values) {
+  if (!Array.isArray(values) || values.length === 0) return null;
+  const dummy = { val: 0, next: null };
+  let current = dummy;
+  for (const value of values) {
+    current.next = { val: value, next: null };
+    current = current.next;
+  }
+  return dummy.next;
+}
+
+function wrapArgument(name, value) {
+  if (!Array.isArray(value)) return value;
+  // An explicit topic from the UI wins over the parameter name: p and q are ordinary
+  // arrays in plenty of problems.
+  if (structureHint === 'tree') return buildTree(value);
+  if (structureHint === 'linked_list') return buildList(value);
+  if (structureHint === 'array') return value;
+  if (['root', 'p', 'q', 'subRoot'].includes(name)) return buildTree(value);
+  if (['head', 'l1', 'l2', 'list1', 'list2'].includes(name)) return buildList(value);
+  return value;
+}
+
+let safeJsonTruncated = false;
+
+function safeJson(value, depth) {
+  const level = depth || 0;
+  if (level > 8) {
+    safeJsonTruncated = true;
+    if (Array.isArray(value)) return '[Array]';
+    return typeof value === 'object' && value !== null ? '[Object]' : String(value);
+  }
+  if (value === null || value === undefined) return null;
+  const type = typeof value;
+  if (type === 'boolean' || type === 'number' || type === 'string') return value;
+  if (type === 'bigint') return String(value);
+  if (Array.isArray(value)) {
+    if (value.length > 200) safeJsonTruncated = true;
+    return value.slice(0, 200).map((item) => safeJson(item, level + 1));
+  }
+  if (value instanceof Set) {
+    const items = Array.from(value);
+    if (items.length > 200) safeJsonTruncated = true;
+    return items.slice(0, 200).map((item) => safeJson(item, level + 1));
+  }
+  if (value instanceof Map) {
+    const mapped = {};
+    let count = 0;
+    for (const [key, item] of value.entries()) {
+      if (count >= 100) { safeJsonTruncated = true; break; }
+      count += 1;
+      mapped[String(key)] = safeJson(item, level + 1);
+    }
+    return mapped;
+  }
+  if (type === 'object') {
+    if (value.val !== undefined && ('left' in value || 'right' in value)) {
+      return {
+        __type: 'TreeNode',
+        val: safeJson(value.val, level + 1),
+        left: safeJson(value.left === undefined ? null : value.left, level + 1),
+        right: safeJson(value.right === undefined ? null : value.right, level + 1),
+      };
+    }
+    if (value.val !== undefined && 'next' in value) {
+      const nodes = [];
+      const seen = new Set();
+      let current = value;
+      while (current !== null && current !== undefined) {
+        if (seen.has(current)) break;
+        if (nodes.length >= 100) { safeJsonTruncated = true; break; }
+        seen.add(current);
+        nodes.push(safeJson(current.val, level + 1));
+        current = current.next;
+      }
+      return { __type: 'ListNode', nodes };
+    }
+    const plain = {};
+    let count = 0;
+    for (const key of Object.keys(value)) {
+      if (count >= 100) { safeJsonTruncated = true; break; }
+      count += 1;
+      plain[key] = safeJson(value[key], level + 1);
+    }
+    return plain;
+  }
+  return String(value);
+}
 
 async function run() {
   try {
@@ -119,7 +323,7 @@ async function run() {
     const wrappedPath = userPath.replace(/\\.(mjs|mts)$/, '.wrapped.${ext.slice(1)}');
 
     const exportNames = [];
-    const fnRegex = /(?:function\\s+([a-zA-Z_$][\\w$]*)|(?:const|let|var)\\s+([a-zA-Z_$][\\w$]*)\\s*=\\s*(?:function|\\([^)]*\\)\\s*=>))/g;
+    const fnRegex = /(?:function\\s+([a-zA-Z_$][\\w$]*)|(?:const|let|var)\\s+([a-zA-Z_$][\\w$]*)\\s*=\\s*(?:function|\\([^)]*\\)\\s*=>|[a-zA-Z_$][\\w$]*\\s*=>))/g;
     let m;
     while ((m = fnRegex.exec(userCode)) !== null) {
       const name = m[1] || m[2];
@@ -134,30 +338,29 @@ async function run() {
     fs.writeFileSync(wrappedPath, userCode + exportFooter, 'utf-8');
     const mod = await import(pathToFileURL(wrappedPath).href);
 
-    let targetFn = null;
-    let entryName = '';
+    const candidates = [];
 
     if (typeof mod.Solution === 'function') {
       const sol = new mod.Solution();
       const proto = Object.getPrototypeOf(sol);
-      const methods = Object.getOwnPropertyNames(proto).filter((n) => n !== 'constructor' && typeof sol[n] === 'function');
-      if (methods.length > 0) {
-        entryName = 'Solution.' + methods[0];
-        targetFn = sol[methods[0]].bind(sol);
+      for (const name of Object.getOwnPropertyNames(proto)) {
+        if (name === 'constructor') continue;
+        if (typeof sol[name] !== 'function') continue;
+        candidates.push({ name: 'Solution.' + name, fn: sol[name], receiver: sol });
       }
     }
 
-    if (!targetFn) {
+    if (candidates.length === 0) {
       for (const name of exportNames) {
         if (typeof mod[name] === 'function') {
-          entryName = name;
-          targetFn = mod[name];
-          break;
+          candidates.push({ name, fn: mod[name], receiver: undefined });
         }
       }
     }
 
-    if (!targetFn) {
+    const chosen = pickEntry(candidates, inputSpec);
+
+    if (chosen === null) {
       origLog(JSON.stringify({
         ok: false,
         errorType: 'INVALID_INPUT',
@@ -166,15 +369,9 @@ async function run() {
       return;
     }
 
+    const paramNames = paramNamesOf(chosen.fn);
     let args;
     if (inputSpec.kind === 'named') {
-      const sigMatch = targetFn.toString().match(/^[^(]*\\(([^)]*)\\)/);
-      const paramNames = sigMatch
-        ? sigMatch[1]
-            .split(',')
-            .map((p) => p.trim().split(/[:=]/)[0].trim())
-            .filter(Boolean)
-        : [];
       const hasAllParams =
         paramNames.length > 0 &&
         paramNames.every((name) => Object.prototype.hasOwnProperty.call(inputSpec.args, name));
@@ -185,11 +382,24 @@ async function run() {
       args = inputSpec.args;
     }
 
-    const result = await targetFn(...args);
+    const wrappedArgs = args.map((value, index) =>
+      wrapArgument(paramNames[index] === undefined ? '' : paramNames[index], value),
+    );
+    // Snapshot the arguments before the call: a solution that mutates its input (in-place
+    // reversal, in-place tree flips) would otherwise make the entering step show the result
+    // as if it were the starting position.
+    const inputsBefore = safeJson(wrappedArgs, 0);
+    const result = await chosen.fn.apply(chosen.receiver, wrappedArgs);
+    const returnValue = safeJson(result, 0);
+    const inputsAfter = safeJson(wrappedArgs, 0);
     origLog(JSON.stringify({
       ok: true,
-      entryPoint: entryName,
-      returnValue: result ?? null,
+      entryPoint: chosen.name,
+      ambiguousEntry: chosen.ambiguous === true,
+      returnValue,
+      inputsBefore,
+      inputsAfter,
+      truncated: safeJsonTruncated || traceTruncated,
       logs,
       lineSteps
     }));
@@ -241,7 +451,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
 
         const instrumented = instrumentJsLines(request.code);
         await Promise.all([
-          fs.writeFile(harnessPath, buildJsHarness(ext, instrumented), 'utf-8'),
+          fs.writeFile(harnessPath, buildJsHarness(ext, instrumented, request.structureHint), 'utf-8'),
           fs.writeFile(userPath, request.code, 'utf-8'),
           fs.writeFile(inputPath, JSON.stringify(inputs), 'utf-8'),
         ]);
@@ -297,6 +507,19 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
           formattedInputs[k] = JSON.stringify(v);
         }
 
+        const wrappedRecord = (raw: unknown): Record<string, unknown> | null =>
+          Array.isArray(raw)
+            ? Object.fromEntries(raw.map((value: unknown, index: number) => [`arg${index}`, value]))
+            : raw !== undefined && raw !== null && typeof raw === 'object'
+              ? (raw as Record<string, unknown>)
+              : null;
+        const beforeInputs: Record<string, unknown> = wrappedRecord(payload.inputsBefore) ?? rawInputsObj;
+        const afterInputs: Record<string, unknown> = wrappedRecord(payload.inputsAfter) ?? beforeInputs;
+        const previewTruncated: boolean = payload.truncated === true;
+        const entryNote: string = payload.ambiguousEntry === true
+          ? `Entering ${payload.entryPoint ?? 'solution'} with test case inputs (several functions matched, picked the closest)`
+          : `Entering ${payload.entryPoint ?? 'solution'} with test case inputs`;
+
         const logs: readonly string[] = payload.logs ?? [];
         const lineSteps: readonly RawJsStep[] = payload.lineSteps ?? [];
         const steps: TraceStep[] = [
@@ -307,9 +530,9 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
             functionName: payload.entryPoint ?? 'solution',
             callStack: [payload.entryPoint ?? 'solution'],
             locals: formattedInputs,
-            structures: inferVisualStructures(rawInputsObj, request.structureHint),
+            structures: inferVisualStructures(beforeInputs, request.structureHint),
             stdout: '',
-            note: `Entering ${payload.entryPoint ?? 'solution'} with test case inputs`,
+            note: entryNote,
           },
           ...lineSteps.map((ls, idx): TraceStep => ({
             stepIndex: idx + 1,
@@ -318,7 +541,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
             functionName: payload.entryPoint ?? 'solution',
             callStack: [payload.entryPoint ?? 'solution'],
             locals: formattedInputs,
-            structures: inferVisualStructures(rawInputsObj, request.structureHint),
+            structures: inferVisualStructures(beforeInputs, request.structureHint),
             stdout: '',
             note: `Line ${ls.line}: \`${ls.text}\``,
           })),
@@ -333,11 +556,13 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
               returnValue: JSON.stringify(payload.returnValue ?? null),
             },
             structures: inferVisualStructures(
-              { ...rawInputsObj, result: payload.returnValue },
+              { ...afterInputs, result: payload.returnValue },
               request.structureHint,
             ),
             stdout: logs.join('\n'),
-            note: `Returning ${JSON.stringify(payload.returnValue ?? null)}`,
+            note: previewTruncated
+              ? `Returning ${JSON.stringify(payload.returnValue ?? null)} (preview truncated)`
+              : `Returning ${JSON.stringify(payload.returnValue ?? null)}`,
           },
         ];
 
@@ -348,7 +573,7 @@ export function createJsTsAdapter(kind: 'javascript' | 'typescript'): LanguageAd
           returnValue: JSON.stringify(payload.returnValue ?? null),
           stdout: logs.join('\n'),
           durationMs: proc.value.durationMs,
-          truncated: false,
+          truncated: previewTruncated,
         });
       } finally {
         await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
