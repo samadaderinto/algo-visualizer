@@ -125,7 +125,7 @@ globalThis.__trace = (line, text) => {
   }
 };
 
-function paramNamesOf(fn) {
+function rawParamsOf(fn) {
   const src = String(fn);
   const arrowSingle = src.match(/^[a-zA-Z_$][\\w$]*\\s*=>/);
   if (arrowSingle) return [src.slice(0, src.indexOf('=')).trim()];
@@ -159,11 +159,51 @@ function paramNamesOf(fn) {
     current += ch;
   }
   if (current.trim().length > 0) parts.push(current);
-  return parts
-    .map((part) => part.trim().replace(/^[.][.][.]/, '').trim())
-    .map((part) => part.split(/[:=]/)[0].trim())
-    .map((part) => part.replace(/\\?$/, '').trim())
-    .filter(Boolean);
+  return parts;
+}
+
+// The parameter list as names, plus whether each one has a default. A destructuring
+// pattern gives no usable name, so the simple flag says whether the signature can be
+// bound by name at all.
+function paramSpecsOf(fn) {
+  const parts = rawParamsOf(fn);
+  const names = [];
+  const hasDefault = [];
+  let simple = true;
+  let rest = false;
+  for (const rawPart of parts) {
+    let text = rawPart.trim();
+    if (text.startsWith('...')) {
+      rest = true;
+      text = text.slice(3).trim();
+    }
+    // Find a top-level '=' that starts a default value. A function type in an annotation
+    // has an '=>' too, so skip it.
+    let eq = -1;
+    let depth = 0;
+    let quote = null;
+    for (let i = 0; i < text.length; i += 1) {
+      const ch = text[i];
+      if (quote !== null) {
+        if (ch === quote) quote = null;
+        continue;
+      }
+      if (ch === '"' || ch === "'" || ch === String.fromCharCode(96)) { quote = ch; continue; }
+      if (ch === '(' || ch === '[' || ch === '{') depth += 1;
+      else if (ch === ')' || ch === ']' || ch === '}') depth -= 1;
+      else if (ch === '=' && depth === 0 && text[i + 1] !== '>') { eq = i; break; }
+    }
+    const decl = eq === -1 ? text : text.slice(0, eq);
+    const name = decl.split(':')[0].trim().replace(/\\?$/, '').trim();
+    if (!/^[a-zA-Z_$][\\w$]*$/.test(name)) simple = false;
+    names.push(name);
+    hasDefault.push(eq !== -1);
+  }
+  return { names, hasDefault, simple, rest };
+}
+
+function paramNamesOf(fn) {
+  return paramSpecsOf(fn).names;
 }
 
 function pickEntry(candidates, inputSpec) {
@@ -369,15 +409,45 @@ async function run() {
       return;
     }
 
-    const paramNames = paramNamesOf(chosen.fn);
+    const specs = paramSpecsOf(chosen.fn);
+    const paramNames = specs.names;
     let args;
     if (inputSpec.kind === 'named') {
-      const hasAllParams =
-        paramNames.length > 0 &&
-        paramNames.every((name) => Object.prototype.hasOwnProperty.call(inputSpec.args, name));
-      args = hasAllParams
-        ? paramNames.map((name) => inputSpec.args[name])
-        : Object.values(inputSpec.args);
+      if (!specs.simple) {
+        // A destructuring pattern gives no parameter names to bind by, so the test case
+        // values keep their order.
+        args = Object.values(inputSpec.args);
+      } else {
+        const unknownNames = Object.keys(inputSpec.args).filter((name) => !paramNames.includes(name));
+        if (unknownNames.length > 0) {
+          origLog(JSON.stringify({
+            ok: false,
+            errorType: 'INVALID_INPUT',
+            errorMessage: 'The test case sets ' + unknownNames.map((name) => "'" + name + "'").join(', ') +
+              ', which ' + chosen.name + ' does not take' +
+              (paramNames.length === 0 ? ' (it takes no parameters).' : ' (parameters: ' + paramNames.join(', ') + ').')
+          }));
+          return;
+        }
+        const missingNames = paramNames.filter((name, index) =>
+          !Object.prototype.hasOwnProperty.call(inputSpec.args, name) && !specs.hasDefault[index]);
+        if (missingNames.length > 0) {
+          origLog(JSON.stringify({
+            ok: false,
+            errorType: 'INVALID_INPUT',
+            errorMessage: 'The test case does not set ' + missingNames.map((name) => "'" + name + "'").join(', ') +
+              ', which ' + chosen.name + ' needs.'
+          }));
+          return;
+        }
+        // Bind by name in the order the signature declares them. An omitted parameter with a
+        // default is passed as undefined so the default applies, instead of the remaining
+        // values shifting left into the wrong parameters.
+        args = paramNames.map((name) => inputSpec.args[name]);
+        if (specs.rest) {
+          while (args.length > 0 && args[args.length - 1] === undefined) args.pop();
+        }
+      }
     } else {
       args = inputSpec.args;
     }
